@@ -11,11 +11,13 @@ export class InputManager {
     this.analogKnobEl = null;
     this.steeringWheelEl = null;
     this.actionBtnEl = null;
+    this.actionLabelEl = null;
     this.secondaryBtnEl = null;
     this.exitBtnEl = null;
     this.handIconEl = null;
     this.accelIconEl = null;
     this.drivingMode = false;
+    this.touchCapable = false;
     this.touchContainer = touchContainer;
 
     this.prevAction = false;
@@ -23,6 +25,7 @@ export class InputManager {
     this.prevPause = false;
     this.prevCombo = false;
     this.prevExit = false;
+    this.prevHorn = false;
     this.secondaryHeldTime = 0;
     this.exitCooldown = 0;
 
@@ -79,8 +82,10 @@ export class InputManager {
     if (!nextMode) {
       this.touchButtons.delete('secondary');
       this.touchButtons.delete('exit');
+      this.touchButtons.delete('horn');
       this.secondaryBtnEl?.classList.remove('active');
       this.exitBtnEl?.classList.remove('active');
+      this.hornBtnEl?.classList.remove('active');
     }
 
     if (!this.touchContainer) {
@@ -88,13 +93,16 @@ export class InputManager {
     }
 
     this.touchContainer.classList.toggle('driving-mode', nextMode);
+    this.touchContainer.classList.toggle('hidden', !nextMode && !this.touchCapable);
     this.secondaryBtnEl?.classList.toggle('hidden', !nextMode);
     this.exitBtnEl?.classList.toggle('hidden', !nextMode);
+    this.hornBtnEl?.classList.toggle('hidden', !nextMode);
     this.handIconEl?.classList.toggle('hidden', nextMode);
     this.accelIconEl?.classList.toggle('hidden', !nextMode);
 
     this.analogEl?.setAttribute('aria-label', nextMode ? 'Volante virtual' : 'Direcional analógico virtual');
     this.actionBtnEl?.setAttribute('aria-label', nextMode ? 'Acelerar' : 'Ação');
+    if (this.actionLabelEl) this.actionLabelEl.textContent = nextMode ? 'Acelerar' : 'Ação';
   }
 
   #updateAnalogFromEvent(e) {
@@ -153,11 +161,11 @@ export class InputManager {
     if (!this.touchContainer) {
       return;
     }
-    const isTouchCapable =
+    this.touchCapable =
       (typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0)) ||
       (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 
-    if (isTouchCapable) {
+    if (this.touchCapable) {
       this.touchContainer.classList.remove('hidden');
     }
   }
@@ -167,8 +175,10 @@ export class InputManager {
     this.analogKnobEl = this.touchContainer.querySelector('#touch-analog-knob');
     this.steeringWheelEl = this.touchContainer.querySelector('#touch-steering-wheel');
     this.actionBtnEl = this.touchContainer.querySelector('[data-btn="action"]');
+    this.actionLabelEl = this.actionBtnEl?.querySelector('.touch-control-label') || null;
     this.secondaryBtnEl = this.touchContainer.querySelector('[data-btn="secondary"]');
     this.exitBtnEl = this.touchContainer.querySelector('[data-btn="exit"]');
+    this.hornBtnEl = this.touchContainer.querySelector('[data-btn="horn"]');
     this.handIconEl = this.touchContainer.querySelector('.touch-icon-hand');
     this.accelIconEl = this.touchContainer.querySelector('.touch-icon-accel');
 
@@ -325,8 +335,10 @@ export class InputManager {
       moveY /= len;
     }
 
-    const exitPressed = this.touchButtons.has('exit') || gp.exit;
+    const exitPressed = this.keys.has('KeyF') || this.keys.has('KeyE') || this.touchButtons.has('exit') || gp.exit;
     const exitJustPressed = exitPressed && !this.prevExit;
+    const hornPressed = this.keys.has('KeyH') || this.touchButtons.has('horn');
+    const hornJustPressed = hornPressed && !this.prevHorn;
 
     const actionJustPressed = actionPressed && !this.prevAction;
     const secondaryJustPressed = secondaryPressed && !this.prevSecondary;
@@ -352,6 +364,7 @@ export class InputManager {
     this.prevMapToggle = mapTogglePressed;
     this.prevCombo = comboNow;
     this.prevExit = exitPressed;
+    this.prevHorn = hornPressed;
 
     const prevPagePressed = Boolean(
       this.keys.has('KeyQ') ||
@@ -396,6 +409,7 @@ export class InputManager {
       zoomOutPressed,
       resetZoomJustPressed,
       exitJustPressed,
+      hornJustPressed,
       pauseJustPressed,
       mapToggleJustPressed,
       secondaryHeldTime: this.secondaryHeldTime,

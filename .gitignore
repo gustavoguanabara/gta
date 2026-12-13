@@ -22,3 +22,5 @@ GEMINI.md
 .claude/
 .cursor/
 .codex/
+.three-temp/
+/artifacts/

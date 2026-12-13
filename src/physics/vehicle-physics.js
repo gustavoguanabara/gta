@@ -38,6 +38,14 @@ export const VEHICLE_PROFILES = {
     radius: 20
   }
 };
+export const PEDESTRIAN_HIT_SPEED = 180;
+
+export function getPedestrianImpactDamage(speed, target = 'player') {
+  if (speed < PEDESTRIAN_HIT_SPEED) return 0;
+  return target === 'npc'
+    ? Math.min(100, Math.max(16, Math.round((speed - 145) * 0.5)))
+    : Math.min(75, Math.max(12, Math.round((speed - 145) * 0.4 + 8)));
+}
 
 export function createVehicleEntity(spawn) {
   const profile = VEHICLE_PROFILES[spawn.kind] || VEHICLE_PROFILES.car;
@@ -62,6 +70,8 @@ export function createVehicleEntity(spawn) {
     isParked: Boolean(spawn.isParked),
     driver: spawn.driver || null,
     health: 100,
+    glassDamage: 0,
+    glassHitCooldown: 0,
     destroyed: false
   };
 }
@@ -109,6 +119,7 @@ export function updatePedestrian(player, input, dt, cityMap, vehicles = []) {
 }
 
 export function updateVehicle(vehicle, input, dt, cityMap) {
+  vehicle.glassHitCooldown = Math.max(0, (vehicle.glassHitCooldown || 0) - dt);
   if (vehicle.destroyed) {
     vehicle.vx = 0;
     vehicle.vy = 0;
@@ -202,12 +213,24 @@ export function updateVehicle(vehicle, input, dt, cityMap) {
   return { collided: resolved.collided, impactSpeed };
 }
 
-export function evaluateVehicleImpact(impactSpeed, threshold = 270) {
-  if (impactSpeed < threshold) {
+export function evaluateVehicleImpact(impactSpeed, { source = 'vehicle', driverSpeed = impactSpeed, kind = 'car' } = {}) {
+  const threshold = kind === 'moto' ? 330 : 370;
+  const minDriverSpeed = kind === 'moto' ? 220 : 250;
+  if (source !== 'vehicle' || impactSpeed < threshold || driverSpeed < minDriverSpeed) {
     return { eject: false, damage: 0 };
   }
-  const damage = Math.min(85, Math.round((impactSpeed - threshold) * 0.35 + 22));
+  const damage = Math.min(85, Math.round((impactSpeed - threshold) * 0.3 + 20));
   return { eject: true, damage };
+}
+
+export function applyVehicleGlassDamage(vehicle, impactSpeed, minImpact = 110) {
+  if (!vehicle || vehicle.destroyed || impactSpeed < minImpact || (vehicle.glassHitCooldown || 0) > 0) {
+    return { cracked: false, level: vehicle?.glassDamage || 0 };
+  }
+  const added = Math.min(0.44, 0.09 + (impactSpeed - minImpact) * 0.0012);
+  vehicle.glassDamage = Math.min(1, (vehicle.glassDamage || 0) + added);
+  vehicle.glassHitCooldown = 0.45;
+  return { cracked: true, level: vehicle.glassDamage };
 }
 
 export function applyVehicleDamage(vehicle, impactSpeed, minImpact = 95) {
@@ -347,7 +370,7 @@ export function findNearestVehicle(x, y, vehicles, maxDist = 52) {
   return nearest;
 }
 
-export function findSafeExitPosition(vehicle, playerRadius, cityMap) {
+export function findSafeExitPosition(vehicle, playerRadius, cityMap, vehicles = []) {
   const offset = vehicle.width / 2 + playerRadius + 10;
   const cos = Math.cos(vehicle.angle);
   const sin = Math.sin(vehicle.angle);
@@ -359,13 +382,21 @@ export function findSafeExitPosition(vehicle, playerRadius, cityMap) {
     { x: vehicle.x + cos * (vehicle.length / 2 + playerRadius + 8), y: vehicle.y + sin * (vehicle.length / 2 + playerRadius + 8) }
   ];
 
-  const colliders = cityMap.getCollidersAround(vehicle.x, vehicle.y, 120);
+  for (const distance of [55, 78, 105, 138]) {
+    for (const offsetAngle of [Math.PI / 2, -Math.PI / 2, Math.PI, 0, Math.PI / 4, -Math.PI / 4, 3 * Math.PI / 4, -3 * Math.PI / 4]) {
+      const angle = vehicle.angle + offsetAngle;
+      candidates.push({ x: vehicle.x + Math.cos(angle) * distance, y: vehicle.y + Math.sin(angle) * distance });
+    }
+  }
   for (const pos of candidates) {
-    if (isPositionFree(pos.x, pos.y, playerRadius, colliders, cityMap)) {
+    const colliders = cityMap.getCollidersAround(pos.x, pos.y, playerRadius + 35);
+    const occupied = vehicles.some(other => other.id !== vehicle.id &&
+      isTouchingVehicle(pos.x, pos.y, playerRadius, other, 1));
+    if (!occupied && isPositionFree(pos.x, pos.y, playerRadius, colliders, cityMap)) {
       return pos;
     }
   }
-  return { x: vehicle.x, y: vehicle.y };
+  return null;
 }
 
 export function createTrashBinEntity(spawn) {

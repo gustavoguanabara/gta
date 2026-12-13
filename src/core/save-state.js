@@ -50,6 +50,8 @@ export function createSaveSnapshot({
   inventorySlots = [],
   collectedExtraIds = [],
   completedNpcPoints = [],
+  firstPersonUnlocked = false,
+  magoQuestStatus = 'available',
   player = {},
 } = {}) {
   const health = Number.isFinite(player.health) ? Math.max(1, Math.min(100, player.health)) : 100;
@@ -77,6 +79,9 @@ export function createSaveSnapshot({
         .filter((pt) => pt && Number.isFinite(pt.x) && Number.isFinite(pt.y))
         .map((pt) => ({ x: pt.x, y: pt.y }))
       : [],
+    firstPersonUnlocked: Boolean(firstPersonUnlocked),
+    magoQuestStatus: ['available', 'active', 'completed'].includes(magoQuestStatus)
+      ? magoQuestStatus : 'available',
     player: {
       x: Number.isFinite(player.x) ? player.x : 0,
       y: Number.isFinite(player.y) ? player.y : 0,
@@ -127,6 +132,8 @@ export function loadGameState(storyKey = 'default', storage = getDefaultStorage(
       currentMissionIndex,
       unlockedMissionIndices,
       freeRoamMode,
+      magoQuestStatus: ['available', 'active', 'completed'].includes(parsed.magoQuestStatus)
+        ? parsed.magoQuestStatus : (parsed.firstPersonUnlocked ? 'completed' : 'available'),
       itemPickedUp: Boolean(parsed.itemPickedUp),
       inventorySlots: Array.isArray(parsed.inventorySlots) ? parsed.inventorySlots.map(sanitizeSlot) : [],
       collectedExtraIds: Array.isArray(parsed.collectedExtraIds)

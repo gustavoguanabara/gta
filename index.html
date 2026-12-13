@@ -22,7 +22,7 @@
   <link rel="shortcut icon" href="./story/vibe-coding/favicon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png">
   <title>Missão Vibe Coding — Curso em Vídeo</title>
-  <link rel="stylesheet" href="./styles/main.css?v=42">
+  <link rel="stylesheet" href="./styles/main.css?v=51">
 </head>
 <body>
   <div id="game-shell">
@@ -97,7 +97,7 @@
       </div>
 
       <div id="controls-hint" class="hud-pill">
-        Setas/WASD: Mover · Espaço: Ação/Acelerar · Shift/X: Freio/Ré · I/Tab: Inventário · M: Mapa · Espaço+Shift: Sair
+        Setas/WASD: Mover/dirigir · Espaço: Ação/Acelerar · Shift/X: Freio/Ré · F/E: Sair do veículo · H: Buzina · V: Perspectiva · C: Olhar à frente · I/Tab: Inventário · M: Mapa
       </div>
 
       <div id="touch-controls" class="hidden" aria-label="Controles virtuais">
@@ -114,18 +114,21 @@
         </div>
 
         <div id="touch-actions" class="touch-cluster">
+          <button type="button" class="touch-btn touch-horn hidden" data-btn="horn" aria-label="Buzinar" title="Buzinar">📣<span class="touch-control-label">Buzina</span></button>
           <button type="button" class="touch-btn touch-secondary-btn touch-exit hidden" data-btn="exit" aria-label="Sair do veículo" title="Sair do veículo">
             <svg class="touch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M13 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h7"/>
               <path d="M10 12h10"/>
               <path d="M17 8l4 4-4 4"/>
             </svg>
+            <span class="touch-control-label">Sair</span>
           </button>
           <button type="button" class="touch-btn touch-secondary-btn touch-brake hidden" data-btn="secondary" aria-label="Frear ou Ré" title="Frear ou Ré">
             <svg class="touch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M7 7l5 5 5-5"/>
               <path d="M7 13l5 5 5-5"/>
             </svg>
+            <span class="touch-control-label">Frear/Ré</span>
           </button>
           <button type="button" class="touch-btn touch-action touch-primary" data-btn="action" aria-label="Ação" title="Ação">
             <svg class="touch-icon touch-icon-hand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -138,6 +141,7 @@
               <path d="M7 17l5-5 5 5"/>
               <path d="M7 11l5-5 5 5"/>
             </svg>
+            <span class="touch-control-label">Ação</span>
           </button>
         </div>
       </div>
@@ -274,6 +278,14 @@
           </div>
           <button id="expanded-map-close-btn" type="button" class="secondary-button expanded-map-close-btn">Voltar</button>
         </div>
+        <div id="mago-map-quest" class="mago-map-quest" hidden>
+          <span class="mago-map-quest-icon" aria-hidden="true">🎩</span>
+          <div class="mago-map-quest-copy">
+            <strong id="mago-map-quest-title">O Mago está na cidade</strong>
+            <p id="mago-map-quest-description">Encontre seu esconderijo e desbloqueie mais uma dimensão.</p>
+          </div>
+          <button id="mago-map-accept-btn" type="button" class="mago-map-accept-btn">Aceitar missão</button>
+        </div>
         <div class="expanded-map-stage">
           <canvas id="expanded-map-canvas"></canvas>
           <div class="expanded-map-zoom-controls" aria-label="Controles de zoom do mapa">
@@ -288,6 +300,7 @@
           <span class="legend-chip"><i class="legend-dot legend-route"></i> Rota</span>
           <span class="legend-chip"><i class="legend-dot legend-extra"></i> Extras (?)</span>
           <span class="legend-chip"><i class="legend-dot legend-hospital"></i> Hospitais</span>
+          <span id="mago-map-legend" class="legend-chip" hidden>🎩 Esconderijo do Mago</span>
         </div>
       </div>
     </section>
@@ -396,6 +409,7 @@
       });
     })();
   </script>
-  <script type="module" src="./src/main.js?v=81"></script>
+  <script type="importmap">{"imports":{"three":"./src/vendor/three.module.js"}}</script>
+  <script type="module" src="./src/main.js?v=103"></script>
 </body>
 </html>

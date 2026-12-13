@@ -432,10 +432,21 @@ body {
 }
 
 #touch-actions {
+  position: relative;
   display: flex;
   align-items: flex-end;
   justify-content: flex-end;
   gap: 14px;
+}
+
+.touch-horn {
+  position: absolute;
+  right: 0;
+  bottom: 82px;
+  width: 56px;
+  height: 56px;
+  border-color: rgba(250, 204, 21, 0.6);
+  background: rgba(80, 53, 10, 0.72);
 }
 
 .touch-btn {
@@ -448,11 +459,25 @@ body {
   font-size: 18px;
   font-weight: 700;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 2px;
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
   transition: transform 0.08s ease, background-color 0.1s ease, border-color 0.1s ease;
+}
+
+.touch-control-label {
+  font-size: 9px;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.touch-btn.touch-horn {
+  width: 56px;
+  height: 56px;
 }
 
 .touch-btn .touch-icon {
@@ -1635,6 +1660,41 @@ body {
   flex-shrink: 0;
 }
 
+.mago-map-quest {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid rgba(183, 113, 255, 0.7);
+  border-radius: 12px;
+  background: linear-gradient(100deg, rgba(44, 24, 71, 0.96), rgba(26, 25, 52, 0.96));
+  box-shadow: 0 0 22px rgba(132, 55, 205, 0.22);
+  text-align: left;
+}
+
+.mago-map-quest[hidden], #mago-map-legend[hidden] { display: none; }
+.mago-map-quest-icon { flex: 0 0 auto; font-size: 27px; }
+.mago-map-quest-copy { flex: 1 1 auto; min-width: 0; }
+.mago-map-quest-copy strong { color: #f1d8ff; font-size: 14px; }
+.mago-map-quest-copy p { color: #d8cce6; font-size: 12px; line-height: 1.35; }
+.mago-map-accept-btn {
+  flex: 0 0 auto;
+  border: 1px solid #d6a8ff;
+  border-radius: 9px;
+  padding: 9px 13px;
+  color: #fff;
+  background: #743ab2;
+  font: 700 12px system-ui;
+  cursor: pointer;
+}
+.mago-map-accept-btn:hover { background: #8b4dcc; }
+
+@media (max-width: 600px) {
+  .mago-map-quest { flex-wrap: wrap; gap: 7px; }
+  .mago-map-accept-btn { width: 100%; }
+}
+
 .expanded-map-stage {
   position: relative;
   display: flex;
@@ -1650,7 +1710,7 @@ body {
   border: 2px solid rgba(255, 255, 255, 0.2);
   background: #1d4e6b;
   max-width: 100%;
-  max-height: 78dvh;
+  max-height: 66dvh;
   touch-action: none;
   cursor: grab;
   user-select: none;
@@ -2587,3 +2647,18 @@ body {
     height: 110px;
   }
 }
+#first-person-canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; }
+#first-person-canvas[hidden] { display: none; }
+#first-person-sun-rays { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; mix-blend-mode: screen; filter: blur(4px); }
+#first-person-sun-rays[hidden] { display: none; }
+#first-person-speed { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; mix-blend-mode: screen; }
+#first-person-speed[hidden] { display: none; }
+#first-person-cockpit { position: absolute; top: 0; width: 100%; height: 100%; object-fit: fill; z-index: 2; pointer-events: none; user-select: none; }
+#first-person-cockpit[data-kind="car"] { top: 10%; width: 175%; height: 90%; max-width: none; }
+#first-person-cockpit[hidden] { display: none; }
+#first-person-gauges { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; }
+#first-person-gauges[hidden] { display: none; }
+#first-person-cracks { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
+#first-person-cracks[hidden] { display: none; }
+#perspective-toggle { position: absolute; right: 16px; bottom: 70px; z-index: 30; border: 1px solid #b69cff; border-radius: 12px; padding: 11px 15px; color: #fff; background: #362259e8; font: 700 14px system-ui; cursor: pointer; box-shadow: 0 0 16px #6c36c880; }
+#perspective-toggle[hidden] { display: none; }

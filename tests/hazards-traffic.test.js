@@ -5,10 +5,12 @@ import { TrafficManager } from '../src/world/traffic-manager.js';
 import { isInWater, resolveVehiclePairCollision } from '../src/physics/collision.js';
 import {
   applyPedestrianDamage,
+  applyVehicleGlassDamage,
   applyVehicleDamage,
   createVehicleEntity,
   evaluateVehicleImpact,
   findNearestVehicle,
+  getPedestrianImpactDamage,
   updateEjectedPlayer,
   updateVehicle
 } from '../src/physics/vehicle-physics.js';
@@ -37,6 +39,26 @@ test('colisão veículo-veículo calcula impacto e só ejeta/machuca em impactos
   const mild = evaluateVehicleImpact(80);
   assert.equal(mild.eject, false);
   assert.equal(mild.damage, 0);
+  assert.equal(evaluateVehicleImpact(330).eject, false);
+  assert.equal(evaluateVehicleImpact(450, { source: 'building', driverSpeed: 450 }).eject, false);
+  assert.equal(evaluateVehicleImpact(450, { source: 'vehicle', driverSpeed: 160 }).eject, false);
+});
+
+test('prédio trinca o vidro sem ejetar, e um toque não acumula rachaduras', () => {
+  const car = createVehicleEntity({ id: 'glass', kind: 'car', x: 0, y: 0, angle: 0 });
+  assert.equal(applyVehicleGlassDamage(car, 70).cracked, false);
+  const hit = applyVehicleGlassDamage(car, 280);
+  assert.equal(hit.cracked, true);
+  assert.ok(hit.level > 0.2);
+  assert.equal(applyVehicleGlassDamage(car, 280).cracked, false);
+  assert.equal(evaluateVehicleImpact(420, { source: 'building', driverSpeed: 420 }).eject, false);
+});
+
+test('atropelamento exige velocidade acima de um esbarrão ou trânsito normal', () => {
+  assert.equal(getPedestrianImpactDamage(135), 0);
+  assert.equal(getPedestrianImpactDamage(179, 'npc'), 0);
+  assert.ok(getPedestrianImpactDamage(220) > 0);
+  assert.ok(getPedestrianImpactDamage(220, 'npc') > 0);
 });
 
 test('todos os veículos iniciam com motorista NPC, sem carros parados vazios, e retira motorista ao tomar veículo', () => {
