@@ -81,6 +81,12 @@ export class HudController {
     this.expandedMapClosing = false;
     this.activePickupShowcase = null;
     this.expandedMapObjectiveEl = document.getElementById('expanded-map-objective');
+    this.magoMapQuestEl = document.getElementById('mago-map-quest');
+    this.magoMapQuestTitleEl = document.getElementById('mago-map-quest-title');
+    this.magoMapQuestDescriptionEl = document.getElementById('mago-map-quest-description');
+    this.magoMapAcceptBtn = document.getElementById('mago-map-accept-btn');
+    this.magoMapLegendEl = document.getElementById('mago-map-legend');
+    this.magoMapAcceptBtn?.addEventListener('click', () => this.magoMapAcceptHandler?.());
     this.expandedMapCloseBtn = document.getElementById('expanded-map-close-btn');
     this.expandedMapZoomInBtn = document.getElementById('expanded-map-zoom-in-btn');
     this.expandedMapZoomOutBtn = document.getElementById('expanded-map-zoom-out-btn');
@@ -446,6 +452,29 @@ export class HudController {
     this.expandedMapTransformHandler = handler;
   }
 
+  onMagoMapAccept(handler) {
+    this.magoMapAcceptHandler = handler;
+  }
+
+  setMagoMapQuest(status = 'available', visible = true) {
+    if (!this.magoMapQuestEl) return;
+    this.magoMapQuestEl.hidden = !visible;
+    if (this.magoMapLegendEl) this.magoMapLegendEl.hidden = !visible;
+    if (!visible) return;
+    const active = status === 'active';
+    const completed = status === 'completed';
+    this.magoMapQuestTitleEl.textContent = completed ? 'Dimensão desbloqueada'
+      : active ? 'Missão ativa: O Mago Dev' : 'O Mago está na cidade';
+    this.magoMapQuestDescriptionEl.textContent = completed
+      ? 'Você encontrou o esconderijo do Mago Dev e revelou a terceira dimensão.'
+      : 'Encontre seu esconderijo e desbloqueie mais uma dimensão.';
+    this.magoMapAcceptBtn.hidden = active || completed;
+  }
+
+  setExpandedMapObjective(text = '') {
+    if (this.expandedMapObjectiveEl) renderRichText(this.expandedMapObjectiveEl, text);
+  }
+
   setExpandedMapZoomLabel(zoom = 1) {
     if (!this.expandedMapZoomResetBtn) return;
     const rounded = Math.abs(zoom - Math.round(zoom)) < 0.05 ? Math.round(zoom) : zoom.toFixed(1);
@@ -593,9 +622,7 @@ export class HudController {
     if (!this.expandedMapScreen) return;
     this.#cancelExpandedMapAnimations();
     this.expandedMapClosing = false;
-    if (this.expandedMapObjectiveEl) {
-      renderRichText(this.expandedMapObjectiveEl, objectiveText || this.objectiveHintEl?.textContent || 'Exploração livre');
-    }
+    this.setExpandedMapObjective(objectiveText || this.objectiveHintEl?.textContent || 'Exploração livre');
     this.expandedMapScreen.classList.remove('hidden');
   }
 

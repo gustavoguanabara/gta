@@ -886,7 +886,7 @@ CASA-026: Casa do Barbosa Santos
 CASA-027: Casa do Pinto Santos
 CASA-028: Casa do Moura Santos
 CASA-029: Casa do Cavalcanti Santos
-CASA-030: Casa do Dias Santos
+CASA-030: Casa do Mago Dev
 CASA-031: Casa do Castro Santos
 CASA-032: Casa do Campos Santos
 CASA-033: Casa do Cardoso Santos

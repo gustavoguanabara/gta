@@ -477,9 +477,15 @@ export class WebGLRenderer {
       for (const building of block.buildings) {
         const bb = building.bounds;
         const isInside = player.insideLocationCode === building.code;
+        const isMagoHouse = building.code === 'CASA-030' && encounterLocations?.has?.('CASA-030');
 
         // Sombra suave da edificação
         this.#pushQuad(bb.x + 6, bb.y + 6, bb.w, bb.h, 0, 'solid', [0, 0, 0, 0.28]);
+        if (isMagoHouse && !isInside) {
+          const pulse = 0.24 + Math.sin(time * 2) * 0.08;
+          this.#pushQuad(bb.x - 22, bb.y - 22, bb.w + 44, bb.h + 44, 0, 'solid', [0.45, 0.14, 0.67, pulse]);
+          this.#pushQuad(bb.x - 10, bb.y - 10, bb.w + 20, bb.h + 20, 0, 'solid', [0.64, 0.3, 0.85, 0.48]);
+        }
 
         // Interior sempre desenhado por baixo
         this.#pushQuad(bb.x, bb.y, bb.w, bb.h, 0, 'floor', hexToRgba(building.floorColor));
@@ -510,6 +516,7 @@ export class WebGLRenderer {
             alpha: roofAlpha,
             isHospital: building.type === 'hospital',
             isEncounter,
+            isMagoHouse,
             roofLogo: encounterMeta?.roofLogo || building.roofLogo || '',
           });
         }
@@ -787,6 +794,7 @@ export class WebGLRenderer {
     // Pedestres NPC (mesma silhueta do jogador com braços/pernas animados e cores variadas)
     for (const ped of pedestrians) {
       if (ped.x < minX || ped.x > maxX || ped.y < minY || ped.y > maxY) continue;
+      const visualScale = 0.75;
       const skin = ped.skinColor || [0.92, 0.72, 0.52, 1];
       const hair = ped.hairColor || [0.16, 0.12, 0.1, 1];
       const pants = ped.pantsColor || [0.15, 0.22, 0.35, 1];
@@ -794,9 +802,9 @@ export class WebGLRenderer {
       const sin = Math.sin(ped.angle);
       if (ped.state === 'downed') {
         const drawDownedPart = (fwd, side, w, h, rotOffset, tex, col) => {
-          const px = ped.x + cos * fwd - sin * side;
-          const py = ped.y + sin * fwd + cos * side;
-          this.#pushQuad(px - w * 0.5, py - h * 0.5, w, h, ped.angle + rotOffset, tex, col);
+          const px = ped.x + (cos * fwd - sin * side) * visualScale;
+          const py = ped.y + (sin * fwd + cos * side) * visualScale;
+          this.#pushQuad(px - w * visualScale * 0.5, py - h * visualScale * 0.5, w * visualScale, h * visualScale, ped.angle + rotOffset, tex, col);
         };
         const shoeCol = [0.1, 0.1, 0.12, 1];
         const outlineCol = [0.12, 0.16, 0.22, 1];
@@ -822,9 +830,9 @@ export class WebGLRenderer {
       } else {
         const swing = Math.sin(ped.walkPhase || 0) * 6;
         const drawPedLimb = (forwardOffset, sideOffset, w, h, col) => {
-          const lx = ped.x + (cos * forwardOffset - sin * sideOffset);
-          const ly = ped.y + (sin * forwardOffset + cos * sideOffset);
-          this.#pushQuad(lx - w * 0.5, ly - h * 0.5, w, h, ped.angle, 'solid', col);
+          const lx = ped.x + (cos * forwardOffset - sin * sideOffset) * visualScale;
+          const ly = ped.y + (sin * forwardOffset + cos * sideOffset) * visualScale;
+          this.#pushQuad(lx - w * visualScale * 0.5, ly - h * visualScale * 0.5, w * visualScale, h * visualScale, ped.angle, 'solid', col);
         };
         // Pernas alternadas
         drawPedLimb(swing, -5, 9, 6, pants);
@@ -834,11 +842,11 @@ export class WebGLRenderer {
         drawPedLimb(swing * 0.85 + 2, 11, 8, 5, skin);
         const hs = ped.hopScale ?? 1;
         // Sombra, contorno dos ombros, camisa, rosto e cabelo
-        this.#pushQuad(ped.x - 9, ped.y - 9, 20, 20, 0, 'circle', [0, 0, 0, 0.35]);
-        this.#pushQuad(ped.x - 9.5 * hs, ped.y - 9.5 * hs, 19 * hs, 19 * hs, 0, 'circle', [0.12, 0.16, 0.22, 1]);
-        this.#pushQuad(ped.x + cos * 2 - 6.5 * hs, ped.y + sin * 2 - 6.5 * hs, 13 * hs, 13 * hs, 0, 'circle', ped.color);
-        this.#pushQuad(ped.x + cos * 5.2 - 3.8 * hs, ped.y + sin * 5.2 - 3.8 * hs, 7.6 * hs, 7.6 * hs, 0, 'circle', skin);
-        this.#pushQuad(ped.x + cos * 4.0 - 3.6 * hs, ped.y + sin * 4.0 - 3.6 * hs, 7.2 * hs, 7.2 * hs, 0, 'circle', hair);
+        this.#pushQuad(ped.x - 9 * visualScale, ped.y - 9 * visualScale, 20 * visualScale, 20 * visualScale, 0, 'circle', [0, 0, 0, 0.35]);
+        this.#pushQuad(ped.x - 9.5 * hs * visualScale, ped.y - 9.5 * hs * visualScale, 19 * hs * visualScale, 19 * hs * visualScale, 0, 'circle', [0.12, 0.16, 0.22, 1]);
+        this.#pushQuad(ped.x + (cos * 2 - 6.5 * hs) * visualScale, ped.y + (sin * 2 - 6.5 * hs) * visualScale, 13 * hs * visualScale, 13 * hs * visualScale, 0, 'circle', ped.color);
+        this.#pushQuad(ped.x + (cos * 5.2 - 3.8 * hs) * visualScale, ped.y + (sin * 5.2 - 3.8 * hs) * visualScale, 7.6 * hs * visualScale, 7.6 * hs * visualScale, 0, 'circle', skin);
+        this.#pushQuad(ped.x + (cos * 4.0 - 3.6 * hs) * visualScale, ped.y + (sin * 4.0 - 3.6 * hs) * visualScale, 7.2 * hs * visualScale, 7.2 * hs * visualScale, 0, 'circle', hair);
       }
     }
 
@@ -887,6 +895,16 @@ export class WebGLRenderer {
     for (const roof of closedRoofs) {
       const ra = roof.alpha ?? 1;
       this.#pushQuad(roof.x, roof.y, roof.w, roof.h, 0, 'roof', roof.color);
+      if (roof.isMagoHouse) {
+        const edge = Math.max(7, Math.min(roof.w, roof.h) * 0.055);
+        const purple = [0.7, 0.33, 0.94, ra];
+        this.#pushQuad(roof.x, roof.y, roof.w, edge, 0, 'solid', purple);
+        this.#pushQuad(roof.x, roof.y + roof.h - edge, roof.w, edge, 0, 'solid', purple);
+        this.#pushQuad(roof.x, roof.y, edge, roof.h, 0, 'solid', purple);
+        this.#pushQuad(roof.x + roof.w - edge, roof.y, edge, roof.h, 0, 'solid', purple);
+        const core = Math.min(roof.w, roof.h) * 0.22;
+        this.#pushQuad(roof.x + roof.w * 0.5 - core * 0.5, roof.y + roof.h * 0.5 - core * 0.5, core, core, time * 0.3, 'solid', [0.95, 0.74, 1, ra]);
+      }
       if (roof.isHospital) {
         const crossLen = Math.min(roof.w, roof.h) * 0.56;
         const armThick = Math.max(10, Math.round(crossLen * 0.3));
