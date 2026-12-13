@@ -1,5 +1,5 @@
-const SHELL_CACHE = 'gta-cv-shell-v29';
-const ASSETS_CACHE = 'gta-cv-assets-v29';
+const SHELL_CACHE = 'gta-cv-shell-v30';
+const ASSETS_CACHE = 'gta-cv-assets-v30';
 
 const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|svg)$/i;
 
