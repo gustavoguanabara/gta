@@ -76,6 +76,23 @@ test('saída do veículo posiciona o jogador em local livre adjacente', () => {
   assert.ok(Math.hypot(exitPos.x - car.x, exitPos.y - car.y) > 15);
 });
 
+test('saída não coloca jogador dentro de outro veículo ou obstáculo', () => {
+  const map = new CityMap();
+  const road = map.resolveLocationCode('RUA-001');
+  const car = createVehicleEntity({ id: 'v1', kind: 'car', x: 600, y: road.bounds.y + 64, angle: 0 });
+  const other = createVehicleEntity({ id: 'v2', kind: 'car', x: car.x, y: car.y + 33, angle: 0 });
+  const pos = findSafeExitPosition(car, 11, map, [car, other]);
+  assert.ok(pos);
+  assert.ok(Math.hypot(pos.x - other.x, pos.y - other.y) > other.radius + 11);
+
+  const blockedMap = {
+    worldWidth: 1000,
+    worldHeight: 1000,
+    getCollidersAround: () => [{ x: 0, y: 0, w: 1000, h: 1000 }],
+  };
+  assert.equal(findSafeExitPosition({ ...car, x: 500, y: 500 }, 11, blockedMap), null);
+});
+
 test('jogador a pé colide de forma sólida com veículos e não passa por cima deles', () => {
   const map = new CityMap();
   const road = map.resolveLocationCode('RUA-001');

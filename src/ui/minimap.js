@@ -10,6 +10,36 @@ export function fitRoofLogoSize(imgW, imgH, roofW, roofH, ratio = 0.84) {
   };
 }
 
+function drawMagoHat(ctx, x, y, expanded, status) {
+  const size = expanded ? 18 : 11;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.globalAlpha = status === 'completed' ? 0.7 : 1;
+  ctx.fillStyle = '#1a1028';
+  ctx.strokeStyle = status === 'active' ? '#f3d27a' : '#c88bff';
+  ctx.lineWidth = expanded ? 3 : 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, size * 0.95, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#7134a4';
+  ctx.beginPath();
+  ctx.moveTo(-size * 0.55, size * 0.27);
+  ctx.lineTo(-size * 0.23, -size * 0.68);
+  ctx.quadraticCurveTo(-size * 0.08, -size * 0.95, size * 0.18, -size * 0.68);
+  ctx.lineTo(size * 0.36, -size * 0.83);
+  ctx.lineTo(size * 0.5, size * 0.27);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#c991ff';
+  ctx.fillRect(-size * 0.47, size * 0.02, size * 0.91, size * 0.17);
+  ctx.fillStyle = '#9c59d9';
+  ctx.beginPath();
+  ctx.ellipse(0, size * 0.34, size * 0.78, size * 0.16, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 export class Minimap {
   constructor(canvas) {
     this.canvas = canvas;
@@ -39,6 +69,7 @@ export class Minimap {
     objectivePoint,
     worldCollectibles = [],
     encounterLocations = null,
+    magoMarker = null,
     scale,
     centerX,
     centerY,
@@ -143,7 +174,7 @@ export class Minimap {
       ctx.restore();
     }
 
-    if (objectivePoint) {
+    if (objectivePoint && magoMarker?.status !== 'active') {
       const rawOx = toMiniX(objectivePoint.x);
       const rawOy = toMiniY(objectivePoint.y);
       const pad = 8;
@@ -218,6 +249,13 @@ export class Minimap {
       ctx.restore();
     }
 
+    if (magoMarker && Number.isFinite(magoMarker.x) && Number.isFinite(magoMarker.y)) {
+      const pad = expanded ? 23 : 14;
+      const mx = Math.max(pad, Math.min(w - pad, toMiniX(magoMarker.x)));
+      const my = Math.max(pad, Math.min(h - pad, toMiniY(magoMarker.y)));
+      drawMagoHat(ctx, mx, my, expanded, magoMarker.status);
+    }
+
     ctx.save();
     ctx.translate(toMiniX(player.x), toMiniY(player.y));
     ctx.rotate(player.angle);
@@ -236,7 +274,7 @@ export class Minimap {
     ctx.restore();
   }
 
-  render(cityMap, player, routePoints, objectivePoint, worldCollectibles = [], encounterLocations = null) {
+  render(cityMap, player, routePoints, objectivePoint, worldCollectibles = [], encounterLocations = null, magoMarker = null) {
     const ctx = this.ctx;
     const w = this.canvas.width;
     const h = this.canvas.height;
@@ -248,6 +286,7 @@ export class Minimap {
       objectivePoint,
       worldCollectibles,
       encounterLocations,
+      magoMarker,
       scale,
       centerX: player.x,
       centerY: player.y,
@@ -356,6 +395,7 @@ export class Minimap {
     viewportHeight = 600,
     viewState = null,
     encounterLocations = null,
+    magoMarker = null,
   ) {
     if (!expandedCanvas || !cityMap) return;
     const { width: targetW, height: targetH } = this.getExpandedCanvasSize(viewportWidth, viewportHeight);
@@ -380,6 +420,7 @@ export class Minimap {
       objectivePoint,
       worldCollectibles,
       encounterLocations,
+      magoMarker,
       scale,
       centerX,
       centerY,

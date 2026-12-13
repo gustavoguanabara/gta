@@ -120,3 +120,14 @@ test('saveGameState mantém progresso isolado por história sem sobrescrever out
   assert.equal(loadGameState('vibe-coding', storage), null);
   assert.equal(loadGameState('outra-historia', storage).currentMissionIndex, 1);
 });
+
+test('missão opcional do Mago continua ativa depois de carregar o jogo', () => {
+  const storage = createMemoryStorage();
+  const snapshot = createSaveSnapshot({
+    storyKey: 'vibe-coding',
+    magoQuestStatus: 'active',
+    player: { x: 120, y: 340, health: 100 },
+  });
+  saveGameState(snapshot, storage);
+  assert.equal(loadGameState('vibe-coding', storage).magoQuestStatus, 'active');
+});

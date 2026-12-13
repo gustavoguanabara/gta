@@ -2,11 +2,13 @@ import { CityMap } from '../world/city-map.js?v=30';
 import { RoadPathfinder } from '../world/pathfinding.js';
 import { TrafficManager } from '../world/traffic-manager.js?v=24';
 import { BoatManager } from '../world/boat-manager.js?v=17';
-import { InputManager } from '../input/input-manager.js?v=20';
-import { WebGLRenderer } from '../render/webgl-renderer.js?v=32';
+import { InputManager } from '../input/input-manager.js?v=22';
+import { WebGLRenderer } from '../render/webgl-renderer.js?v=34';
+import { FirstPersonView } from '../render/first-person.js?v=26';
 import { isInWater, resolveCircleStaticObstacle, resolveEntityCollisions, resolveVehiclePairCollision } from '../physics/collision.js?v=11';
 import {
   applyPedestrianDamage,
+  applyVehicleGlassDamage,
   applyVehicleDamage,
   computeShockwaveDamage,
   computeShockwaveFalloff,
@@ -15,17 +17,20 @@ import {
   evaluateVehicleImpact,
   findNearestVehicle,
   findSafeExitPosition,
+  getPedestrianImpactDamage,
   hitTrashBin,
   isTouchingVehicle,
   updateEjectedPlayer,
   updatePedestrian,
   updateTrashBin,
   updateVehicle,
-  updateVehicleCriticalState
-} from '../physics/vehicle-physics.js?v=18';
-import { Minimap } from '../ui/minimap.js?v=27';
+  updateVehicleCriticalState,
+  PEDESTRIAN_HIT_SPEED,
+} from '../physics/vehicle-physics.js?v=20';
+import { Minimap } from '../ui/minimap.js?v=29';
+import { CityAudio } from '../audio/city-audio.js?v=4';
 import { Inventory } from './inventory.js?v=20';
-import { createSaveSnapshot, saveGameState } from './save-state.js?v=2';
+import { createSaveSnapshot, saveGameState } from './save-state.js?v=3';
 import { getPendingMissionAssetUrls, preloadMissionAssets } from '../story/story-loader.js';
 
 const PEDESTRIAN_CHAT_LINES = [
@@ -46,6 +51,18 @@ export class Engine {
     this.canvas = canvas;
     this.hud = hud;
     this.renderer = new WebGLRenderer(canvas);
+    this.audio = new CityAudio();
+    this.defaultWorldZoom = this.renderer.zoom;
+    this.firstPersonView = null;
+    this.firstPersonUnlocked = false;
+    this.firstPersonActive = false;
+    this.viewButton = document.createElement('button');
+    this.viewButton.id = 'perspective-toggle';
+    this.viewButton.type = 'button';
+    this.viewButton.textContent = 'Primeira pessoa';
+    this.viewButton.hidden = true;
+    this.canvas.parentElement.appendChild(this.viewButton);
+    this.viewButton.addEventListener('click', () => this.togglePerspective());
     this.minimap = new Minimap(minimapCanvas);
     this.input = new InputManager(touchControlsEl);
 
@@ -71,6 +88,10 @@ export class Engine {
     this.completedNpcPoints = [];
     this.encounterNpcs = [];
     this.encounterLocationCodes = new Map();
+    this.magoQuestStatus = 'available';
+    this.magoQuestLocation = null;
+    this.magoQuestPoint = null;
+    this.magoMapPoint = null;
     this.paused = false;
     this.hudDisplayHealth = 100;
     this.wasInsideHospital = false;
@@ -149,6 +170,7 @@ export class Engine {
     });
     this.hud.onExpandedMapClose(() => this.closeExpandedMap());
     this.hud.onExpandedMapTransform((action) => this.#applyExpandedMapTransform(action));
+    this.hud.onMagoMapAccept?.(() => this.acceptMagoQuest());
     this.expandedMapView = { zoom: 1, centerX: 0, centerY: 0 };
 
     this.#onKeyDown = (e) => {
@@ -162,6 +184,11 @@ export class Engine {
         return;
       }
       if (this.cutscene?.active) return;
+      if (e.key === 'v' || e.key === 'V') {
+        e.preventDefault();
+        if (!e.repeat) this.togglePerspective();
+        return;
+      }
       if (e.key === 'i' || e.key === 'I' || e.key === 'Tab') {
         e.preventDefault();
         if (this.hud.isExpandedMapOpen()) this.closeExpandedMap();
@@ -191,6 +218,18 @@ export class Engine {
   }
 
   #onKeyDown = null;
+
+  togglePerspective() {
+    if (!this.firstPersonUnlocked || !this.running || this.paused || this.hud.isExpandedMapOpen() || this.cutscene?.active || this.deathSequence || this.player.isDead) return;
+    this.firstPersonActive = !this.firstPersonActive;
+    if (this.firstPersonActive) {
+      this.firstPersonView ||= new FirstPersonView(this.canvas, this.cityMap);
+      this.firstPersonView.show();
+    } else this.firstPersonView?.hide();
+    this.viewButton.hidden = false;
+    this.viewButton.textContent = this.firstPersonActive ? 'Visão de cima' : 'Primeira pessoa';
+    this.hud.showToast(this.firstPersonActive ? 'Primeira pessoa ativada. Clique na cena para olhar; C centraliza a visão no veículo.' : 'Visão de cima ativada.');
+  }
 
   initWorld() {
     this.hud.showLoading(35, 'Gerando ilha e cidade-base 30x30...');
@@ -225,6 +264,9 @@ export class Engine {
   #onVisibilityChange = null;
 
   stop() {
+    this.audio.stop();
+    this.firstPersonView?.hide();
+    this.viewButton.remove();
     this.#persistSaveState();
     this.hud.clearNpcSpeechBubbles?.();
     this.running = false;
@@ -245,6 +287,8 @@ export class Engine {
       inventorySlots: this.inventory.getSlots(),
       collectedExtraIds: [...this.collectedExtraIds],
       completedNpcPoints: this.completedNpcPoints,
+      firstPersonUnlocked: this.firstPersonUnlocked,
+      magoQuestStatus: this.magoQuestStatus,
       player: {
         x: this.player.x,
         y: this.player.y,
@@ -302,6 +346,10 @@ export class Engine {
     if (!savedState || !this.storyPackage || !this.storyPackage.missions?.length) {
       return this.startMission(0);
     }
+    this.firstPersonUnlocked = Boolean(savedState.firstPersonUnlocked);
+    this.magoQuestStatus = savedState.magoQuestStatus || (this.firstPersonUnlocked ? 'completed' : 'available');
+    this.hud.setMagoMapQuest?.(this.magoQuestStatus, Boolean(this.magoQuestPoint));
+    this.viewButton.hidden = !this.firstPersonUnlocked;
 
     const clamped = Math.max(
       0,
@@ -608,6 +656,8 @@ export class Engine {
     this.explosions = [];
     this.pendingGameOver = null;
     this.deathSequence = null;
+    this.renderer.zoom = this.defaultWorldZoom;
+    this.viewButton.hidden = !this.firstPersonUnlocked;
     this.hud?.setDeathDesaturation?.(0);
     this.missionOutTriggered = false;
     this.completedNpcPoints = [];
@@ -746,9 +796,14 @@ export class Engine {
     this.player.deathReason = reason;
     this.deathSequence = {
       timer: 0,
-      duration: 3.0,
-      reason
+      duration: 3.6,
+      reason,
+      initialZoom: this.renderer.zoom
     };
+    this.viewButton.hidden = true;
+    if (this.firstPersonActive) {
+      if (document.pointerLockElement === this.firstPersonView?.renderer.domElement) document.exitPointerLock?.();
+    }
   }
 
   #finalizeGameOver(reason) {
@@ -771,7 +826,7 @@ export class Engine {
       this.objectivePoint = null;
       this.objectiveNpcPoint = null;
       this.objectiveLocationType = null;
-      this.routePoints = [];
+      this.#refreshNavigationRoute();
       return;
     }
     const target = this.cityMap.resolveLocationCode(code);
@@ -791,7 +846,38 @@ export class Engine {
     } else {
       this.objectiveNpcPoint = { ...target.spawnPoint, location: target.code, angle: Math.PI * 0.5, spriteTop };
     }
-    this.routePoints = this.pathfinder.findRoute(this.player.x, this.player.y, this.objectiveCode);
+    this.#refreshNavigationRoute();
+  }
+
+  #navigationCode() {
+    return this.magoQuestStatus === 'active' && this.magoQuestLocation
+      ? this.magoQuestLocation : this.objectiveCode;
+  }
+
+  #navigationPoint() {
+    return this.magoQuestStatus === 'active' && this.magoQuestPoint
+      ? this.magoQuestPoint : this.objectivePoint;
+  }
+
+  #magoMarker() {
+    return this.magoMapPoint ? { ...this.magoMapPoint, status: this.magoQuestStatus } : null;
+  }
+
+  #refreshNavigationRoute() {
+    const code = this.#navigationCode();
+    this.routePoints = code && this.pathfinder
+      ? this.pathfinder.findRoute(this.player.x, this.player.y, code) : [];
+  }
+
+  acceptMagoQuest() {
+    if (!this.magoQuestPoint || this.magoQuestStatus !== 'available' || this.player.isDead) return;
+    this.magoQuestStatus = 'active';
+    this.#refreshNavigationRoute();
+    this.hud.setMagoMapQuest?.('active', true);
+    this.hud.setExpandedMapObjective?.('Missão ativa: encontre o esconderijo do Mago Dev');
+    if (this.hud.isExpandedMapOpen()) this.#resetExpandedMapView();
+    this.hud.showToast('Missão do Mago Dev ativa. Siga o chapéu roxo no mapa.');
+    this.#persistSaveState();
   }
 
   #worldToScreen(worldX, worldY) {
@@ -807,6 +893,9 @@ export class Engine {
   #buildEncounterNpcs() {
     this.encounterNpcs = [];
     this.encounterLocationCodes = new Map();
+    this.magoQuestLocation = null;
+    this.magoQuestPoint = null;
+    this.magoMapPoint = null;
     if (!this.cityMap) return;
     if (this.storyPackage?.mapRoofs instanceof Map) {
       for (const [code, roof] of this.storyPackage.mapRoofs.entries()) {
@@ -817,10 +906,22 @@ export class Engine {
       }
     }
     const encounters = this.storyPackage?.encounters;
-    if (!Array.isArray(encounters) || encounters.length === 0) return;
+    if (!Array.isArray(encounters) || encounters.length === 0) {
+      this.hud.setMagoMapQuest?.(this.magoQuestStatus, false);
+      return;
+    }
     for (const encounter of encounters) {
       try {
         const pos = this.cityMap.resolveIndoorOppositePosition(encounter.location);
+        if (encounter.id === 'extra-mago-dev') {
+          const house = this.cityMap.resolveLocationCode(encounter.location);
+          this.magoQuestLocation = encounter.location;
+          this.magoQuestPoint = { ...house.spawnPoint };
+          this.magoMapPoint = {
+            x: house.bounds.x + house.bounds.w * 0.5,
+            y: house.bounds.y + house.bounds.h * 0.5,
+          };
+        }
         this.encounterLocationCodes.set(encounter.location, {
           roofColor: encounter.roofColor || '#d6282e',
           roofLogo: encounter.roofLogo || '',
@@ -840,6 +941,7 @@ export class Engine {
         console.warn(`[Engine] Não foi possível posicionar encontro "${encounter.id}": ${err.message}`);
       }
     }
+    this.hud.setMagoMapQuest?.(this.magoQuestStatus, Boolean(this.magoQuestPoint));
   }
 
   #findNearbyEncounterNpc() {
@@ -1068,7 +1170,7 @@ export class Engine {
       this.hud.expandedMapCanvas,
       this.cityMap,
       this.player,
-      this.objectivePoint,
+      this.#navigationPoint(),
       window.innerWidth,
       window.innerHeight,
     );
@@ -1167,23 +1269,27 @@ export class Engine {
       this.cityMap,
       this.player,
       this.routePoints,
-      this.objectivePoint,
+      this.#navigationPoint(),
       this.worldCollectibles,
       window.innerWidth,
       window.innerHeight,
       this.expandedMapView,
       this.encounterLocationCodes,
+      this.#magoMarker(),
     );
   }
 
   openExpandedMap() {
     if (this.hud.isExpandedMapOpen()) return;
     this.paused = true;
+    this.viewButton.hidden = true;
     const activeMission = this.storyPackage?.missions?.[this.currentMissionIndex];
     const objectiveText = this.freeRoamMode
       ? 'Exploração livre'
       : (activeMission?.objective || '');
-    this.hud.openExpandedMap(objectiveText);
+    this.hud.setMagoMapQuest?.(this.magoQuestStatus, Boolean(this.magoQuestPoint));
+    this.hud.openExpandedMap(this.magoQuestStatus === 'active'
+      ? 'Missão ativa: encontre o esconderijo do Mago Dev' : objectiveText);
     this.#resetExpandedMapView();
     this.hud.animateExpandedMapOpen();
   }
@@ -1192,6 +1298,7 @@ export class Engine {
     if (!this.hud.isExpandedMapOpen()) return;
     this.hud.closeExpandedMap();
     this.paused = false;
+    this.viewButton.hidden = !this.firstPersonUnlocked || Boolean(this.player?.isDead);
   }
 
   #handleResize() {
@@ -1203,6 +1310,7 @@ export class Engine {
 
   start() {
     this.hud.showGameHud();
+    this.audio.start();
     this.running = true;
     this.lastTimestamp = performance.now();
     const tick = (now) => {
@@ -1219,6 +1327,11 @@ export class Engine {
   update(dt) {
     this.elapsedTime += dt;
     const input = this.input.update(dt);
+    this.steeringInput = this.player.inVehicleId ? input.moveX : 0;
+    if (input.hornJustPressed && this.player.inVehicleId && !this.player.isDead && !this.paused) {
+      const vehicle = this.vehicles.find(item => item.id === this.player.inVehicleId);
+      this.audio.playerHorn(vehicle, this.player);
+    }
 
     if (this.hud.isExpandedMapOpen()) {
       if (input.mapToggleJustPressed || input.secondaryJustPressed || input.pauseJustPressed) {
@@ -1295,6 +1408,8 @@ export class Engine {
       this.input.setDrivingMode(false);
       this.deathSequence.timer += dt;
       const progress = Math.min(1, this.deathSequence.timer / this.deathSequence.duration);
+      const rise = progress * progress * (3 - 2 * progress);
+      this.renderer.zoom = this.deathSequence.initialZoom * (1 - 0.27 * rise);
       const timeScale = Math.max(0.03, Math.pow(1 - progress, 1.8));
       const scaledDt = dt * timeScale;
 
@@ -1490,7 +1605,19 @@ export class Engine {
         this.player.walkPhase = 0;
         this.#resolvePlayerMissionNpcCollision();
       } else {
-        updatePedestrian(this.player, input, dt, this.cityMap, this.vehicles);
+        if (this.firstPersonActive && this.firstPersonView) {
+          const facing = this.player.angle + this.firstPersonView.yawOffset;
+          const forward = -input.moveY;
+          const strafe = input.moveX;
+          const firstPersonInput = {
+            ...input,
+            moveX: Math.cos(facing) * forward - Math.sin(facing) * strafe,
+            moveY: Math.sin(facing) * forward + Math.cos(facing) * strafe,
+          };
+          updatePedestrian(this.player, firstPersonInput, dt, this.cityMap, this.vehicles);
+          this.player.angle = facing;
+          this.firstPersonView.yawOffset = 0;
+        } else updatePedestrian(this.player, input, dt, this.cityMap, this.vehicles);
         this.#resolvePlayerMissionNpcCollision();
         if (this.player.speed > 5) {
           this.player.walkPhase += dt * 14;
@@ -1502,6 +1629,15 @@ export class Engine {
           if (encounterNpc && this.cutscene) {
             this.player.speed = 0;
             this.cutscene.play(encounterNpc.cutscene, this.storyPackage.characters, (result) => {
+              if (encounterNpc.id === 'extra-mago-dev' && result?.outcome !== 'gameover') {
+                this.firstPersonUnlocked = true;
+                this.magoQuestStatus = 'completed';
+                this.#refreshNavigationRoute();
+                this.hud.setMagoMapQuest?.('completed', true);
+                this.viewButton.hidden = false;
+                this.#persistSaveState();
+                this.hud.showToast('Terceira dimensão desbloqueada! Pressione V.');
+              }
               if (result?.outcome === 'gameover') {
                 this.triggerGameOver(result.reason || 'Fim de linha!');
               }
@@ -1547,26 +1683,30 @@ export class Engine {
         (input.canTriggerHoldExit && activeVehicle.speed < 25);
 
       if (shouldExit) {
-        const exitPos = findSafeExitPosition(activeVehicle, this.player.radius, this.cityMap);
-        const startX = activeVehicle.x;
-        const startY = activeVehicle.y;
-        const kind = activeVehicle.kind;
-        activeVehicle.driver = null;
-        activeVehicle.entryPulseTimer = 0.24;
-        this.player.inVehicleId = null;
-        this.player.x = startX;
-        this.player.y = startY;
-        this.player.exitingVehicle = {
-          fromX: startX,
-          fromY: startY,
-          toX: exitPos.x,
-          toY: exitPos.y,
-          timer: 0,
-          duration: 0.24,
-          kind,
-        };
+        const exitPos = findSafeExitPosition(activeVehicle, this.player.radius, this.cityMap, this.vehicles);
+        if (exitPos) {
+          const startX = activeVehicle.x;
+          const startY = activeVehicle.y;
+          const kind = activeVehicle.kind;
+          activeVehicle.driver = null;
+          activeVehicle.entryPulseTimer = 0.24;
+          this.player.inVehicleId = null;
+          this.player.x = startX;
+          this.player.y = startY;
+          this.player.exitingVehicle = {
+            fromX: startX,
+            fromY: startY,
+            toX: exitPos.x,
+            toY: exitPos.y,
+            timer: 0,
+            duration: 0.24,
+            kind,
+          };
+          activeVehicle = null;
+        } else {
+          this.hud.showToast('Sem espaço livre para sair. Mova o veículo e tente novamente.');
+        }
         this.input.consumeExitTrigger();
-        activeVehicle = null;
       }
     }
 
@@ -1577,7 +1717,8 @@ export class Engine {
     this.boatManager?.update(dt);
 
     let maxPlayerImpact = 0;
-    let playerHitBuilding = false;
+    let maxPlayerImpactSource = 'none';
+    let playerImpactDriverSpeed = 0;
     let impactMoveVx = activeVehicle ? activeVehicle.vx : 0;
     let impactMoveVy = activeVehicle ? activeVehicle.vy : 0;
     for (const v of this.vehicles) {
@@ -1586,11 +1727,15 @@ export class Engine {
       const preVx = v.vx;
       const preVy = v.vy;
       const res = updateVehicle(v, input, dt, this.cityMap);
-      if (v.driver === 'player' && res.impactSpeed > maxPlayerImpact) {
-        maxPlayerImpact = res.impactSpeed;
-        playerHitBuilding = Boolean(res.collided);
-        impactMoveVx = preVx;
-        impactMoveVy = preVy;
+      if (v.driver === 'player' && res.collided) {
+        applyVehicleGlassDamage(v, res.impactSpeed);
+        if (res.impactSpeed > maxPlayerImpact) {
+          maxPlayerImpact = res.impactSpeed;
+          maxPlayerImpactSource = 'building';
+          playerImpactDriverSpeed = Math.hypot(preVx, preVy);
+          impactMoveVx = preVx;
+          impactMoveVy = preVy;
+        }
       }
       if (res.collided && res.impactSpeed > 75) {
         const dmgRes = applyVehicleDamage(v, res.impactSpeed);
@@ -1616,6 +1761,8 @@ export class Engine {
       for (let j = i + 1; j < nearbyVehicles.length; j++) {
         const vA = nearbyVehicles[i];
         const vB = nearbyVehicles[j];
+        const playerVehicle = vA.driver === 'player' ? vA : vB.driver === 'player' ? vB : null;
+        const driverSpeedBeforeCollision = playerVehicle ? Math.hypot(playerVehicle.vx, playerVehicle.vy) : 0;
         const pairRes = resolveVehiclePairCollision(vA, vB);
         if (pairRes.collided && pairRes.impactSpeed > 75) {
           if (applyVehicleDamage(vA, pairRes.impactSpeed).exploded) {
@@ -1625,9 +1772,12 @@ export class Engine {
             this.#triggerVehicleExplosion(vB);
           }
         }
-        if (pairRes.collided && (vA.driver === 'player' || vB.driver === 'player')) {
+        if (pairRes.collided && playerVehicle) {
+          applyVehicleGlassDamage(playerVehicle, pairRes.impactSpeed);
           if (pairRes.impactSpeed > maxPlayerImpact) {
             maxPlayerImpact = pairRes.impactSpeed;
+            maxPlayerImpactSource = 'vehicle';
+            playerImpactDriverSpeed = driverSpeedBeforeCollision;
           }
         }
       }
@@ -1775,13 +1925,13 @@ export class Engine {
     // Impacto de veículos no jogador a pé
     if (!activeVehicle && !this.player.isDead && !this.player.sinking.active && (this.player.vehicleHitCooldown || 0) <= 0) {
       for (const v of nearbyVehicles) {
-        if (v.speed <= 25 || v.destroyed) continue;
+        if (v.speed < PEDESTRIAN_HIT_SPEED || v.destroyed) continue;
         if (Math.abs(this.player.x - v.x) > 52 || Math.abs(this.player.y - v.y) > 52) continue;
         if (!isTouchingVehicle(this.player.x, this.player.y, this.player.radius || 12, v, 2)) continue;
         const movingTowardPlayer = (this.player.x - v.x) * v.vx + (this.player.y - v.y) * v.vy > 0;
         if (!movingTowardPlayer) continue;
 
-        const dmg = Math.min(75, Math.max(5, Math.round((v.speed - 20) * 0.35)));
+        const dmg = getPedestrianImpactDamage(v.speed);
         const mag = Math.hypot(v.vx, v.vy) || 1;
         const knockDist = Math.min(22, Math.max(6, v.speed * 0.14));
         const kx = (v.vx / mag) * knockDist;
@@ -1811,12 +1961,12 @@ export class Engine {
     // Impacto de veículos em pessoas andando ou fugindo na rua
     const standingPeds = this.trafficManager.pedestrians.filter((p) => p.state !== 'downed');
     for (const v of nearbyVehicles) {
-      if (v.speed <= 18) continue;
+      if (v.speed < PEDESTRIAN_HIT_SPEED) continue;
       for (const ped of standingPeds) {
         if (ped.state === 'downed' || (ped.hitCooldown || 0) > 0) continue;
         if (Math.abs(ped.x - v.x) > 48 || Math.abs(ped.y - v.y) > 48) continue;
         if (isTouchingVehicle(ped.x, ped.y, ped.radius || 10, v, 2)) {
-          const dmg = Math.min(100, Math.max(18, Math.round(v.speed * 0.45)));
+          const dmg = getPedestrianImpactDamage(v.speed, 'npc');
           const hit = applyPedestrianDamage(ped, dmg, v.vx, v.vy);
           if (hit.damaged) {
             this.bloodMarks.push({
@@ -1835,7 +1985,7 @@ export class Engine {
     // Atropelamento de pessoas caídas no chão: desloca o corpo e deixa trilha de sangue
     const downedPeds = this.trafficManager.pedestrians.filter((p) => p.state === 'downed');
     for (const v of nearbyVehicles) {
-      if (v.speed > 12) {
+      if (v.speed >= PEDESTRIAN_HIT_SPEED) {
         const hitRadius = Math.max(v.width, v.height) * 0.45;
         for (const ped of downedPeds) {
           if (Math.hypot(v.x - ped.x, v.y - ped.y) < hitRadius) {
@@ -1859,7 +2009,7 @@ export class Engine {
       }
       if (v.bloodTireTimer > 0) {
         v.bloodTireTimer = Math.max(0, v.bloodTireTimer - dt);
-        if (v.speed > 12) {
+        if (v.speed >= PEDESTRIAN_HIT_SPEED) {
           this.#emitVehicleTireMarks(v, this.bloodMarks, {
             alpha: Math.min(0.75, v.bloodTireTimer * 0.45),
             maxCount: 420,
@@ -1900,15 +2050,15 @@ export class Engine {
       this.player.y = activeVehicle.y;
       this.player.angle = activeVehicle.angle;
 
-      const impact = evaluateVehicleImpact(maxPlayerImpact);
+      const impact = evaluateVehicleImpact(maxPlayerImpact, {
+        source: maxPlayerImpactSource,
+        driverSpeed: playerImpactDriverSpeed,
+        kind: activeVehicle.kind,
+      });
       if (impact.eject) {
         const moveLen = Math.hypot(impactMoveVx, impactMoveVy);
         let dirX = moveLen > 1 ? impactMoveVx / moveLen : Math.cos(activeVehicle.angle);
         let dirY = moveLen > 1 ? impactMoveVy / moveLen : Math.sin(activeVehicle.angle);
-        if (playerHitBuilding) {
-          dirX = -dirX;
-          dirY = -dirY;
-        }
         const ejectSpeed = Math.min(460, Math.max(240, maxPlayerImpact * 0.95));
 
         activeVehicle.driver = null;
@@ -1993,6 +2143,7 @@ export class Engine {
       }
     }
 
+    if (this.magoQuestStatus !== 'active') {
     const activeMission = this.storyPackage?.missions?.[this.currentMissionIndex];
     const reachedPickup =
       !this.itemPickedUp &&
@@ -2055,11 +2206,12 @@ export class Engine {
         }
       }
     }
+    }
 
     this.routeTimer += dt;
-    if (this.objectiveCode && this.routeTimer >= 0.25) {
+    if (this.#navigationCode() && this.routeTimer >= 0.25) {
       this.routeTimer = 0;
-      this.routePoints = this.pathfinder.findRoute(this.player.x, this.player.y, this.objectiveCode);
+      this.#refreshNavigationRoute();
     }
 
     const nearbyBlocks = this.cityMap.getVisibleBlocks(
@@ -2094,7 +2246,9 @@ export class Engine {
       ? 'Aperte Ação para falar'
       : nearbyEncounterNpc
         ? (nearbyEncounterNpc.prompt || 'Aperte Ação para falar')
-        : this.getLocationDisplayName(this.objectiveCode);
+        : this.magoQuestStatus === 'active'
+          ? 'Missão ativa: encontre o Mago Dev'
+          : this.getLocationDisplayName(this.objectiveCode);
 
     if (this.hudDisplayHealth < this.player.health) {
       this.hudDisplayHealth = Math.min(this.player.health, this.hudDisplayHealth + dt * 90);
@@ -2278,6 +2432,8 @@ export class Engine {
   }
 
   render() {
+    this.audio.update(this);
+    if (this.firstPersonActive && this.firstPersonView) this.firstPersonView.render(this);
     const shakeAmp = this.shakeTimer > 0 ? this.shakeTimer * 18 : 0;
     const renderCam =
       shakeAmp > 0
@@ -2290,8 +2446,10 @@ export class Engine {
     const activeMission = this.storyPackage?.missions?.[this.currentMissionIndex];
     const pickupItemDef = isPickupStage ? this.storyPackage?.items?.get(activeMission.giveItem) : null;
 
-    const hideTargetNpc = isPickupStage || this.missionOutTriggered || this.freeRoamMode;
+    const hideTargetNpc = isPickupStage || this.missionOutTriggered || this.freeRoamMode
+      || this.magoQuestStatus === 'active';
     const pendingTargetNpc = isPickupStage && !this.missionOutTriggered && !this.freeRoamMode
+      && this.magoQuestStatus !== 'active'
       ? this.#getMissionTargetNpcPoint()
       : null;
     const extraNpcs = pendingTargetNpc
@@ -2311,14 +2469,16 @@ export class Engine {
       smokeParticles: this.smokeParticles,
       explosions: this.explosions,
       worldCollectibles: this.worldCollectibles,
-      objectivePoint: hideTargetNpc ? null : this.objectivePoint,
-      objectiveNpcPoint: hideTargetNpc ? null : this.objectiveNpcPoint,
+      objectivePoint: this.magoQuestStatus === 'active' ? this.magoQuestPoint
+        : hideTargetNpc ? null : this.objectivePoint,
+      objectiveNpcPoint: hideTargetNpc || this.magoQuestStatus === 'active' ? null : this.objectiveNpcPoint,
       completedNpcPoints: extraNpcs,
       encounterLocations: this.encounterLocationCodes,
-      emitNpcWaves: !hideTargetNpc && Boolean(this.objectiveNpcPoint || this.objectivePoint),
+      emitNpcWaves: this.magoQuestStatus === 'active' || (!hideTargetNpc && Boolean(this.objectiveNpcPoint || this.objectivePoint)),
       time: this.elapsedTime
     });
-    if (isPickupStage && pickupItemDef?.imageUrl && !this.cutscene?.active && !this.paused && !this.player.isDead) {
+    if (isPickupStage && this.magoQuestStatus !== 'active' && pickupItemDef?.imageUrl
+      && !this.cutscene?.active && !this.paused && !this.player.isDead) {
       const screenPos = this.#worldToScreen(this.objectivePoint.x, this.objectivePoint.y);
       this.hud.updateWorldPickupItem(true, screenPos.x, screenPos.y, pickupItemDef.imageUrl, pickupItemDef.name);
     } else {
@@ -2358,9 +2518,10 @@ export class Engine {
       this.cityMap,
       this.player,
       this.routePoints,
-      this.objectivePoint,
+      this.#navigationPoint(),
       this.worldCollectibles,
       this.encounterLocationCodes,
+      this.#magoMarker(),
     );
     if (this.hud.isExpandedMapOpen()) {
       this.#renderExpandedMap();

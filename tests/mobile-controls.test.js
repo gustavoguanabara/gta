@@ -329,6 +329,18 @@ test('teclado e joystick controlam caminhada e direção normalmente', async () 
   window.dispatchEvent('keyup', { code: 'Space' });
   window.dispatchEvent('keyup', { code: 'ShiftLeft' });
 
+  // Teclas diretas permitem sair sem manter dois botões pressionados.
+  window.dispatchEvent('keydown', { code: 'KeyF' });
+  snap = input.update(0.016);
+  assert.equal(snap.exitJustPressed, true);
+  window.dispatchEvent('keyup', { code: 'KeyF' });
+  input.update(0.016);
+  window.dispatchEvent('keydown', { code: 'KeyE' });
+  snap = input.update(0.016);
+  assert.equal(snap.exitJustPressed, true);
+  window.dispatchEvent('keyup', { code: 'KeyE' });
+  input.update(0.016);
+
   // Joystick: analógico, gatilhos R2/L2 e botão Y (sair)
   activeGamepad = {
     connected: true,
@@ -350,6 +362,21 @@ test('teclado e joystick controlam caminhada e direção normalmente', async () 
   assert.ok(snap.moveY > 0.4);
   assert.equal(snap.actionPressed, true);
   assert.equal(snap.exitJustPressed, true);
+});
+
+test('controles de direção aparecem no desktop apenas dentro do veículo', async () => {
+  setupGlobals({ maxTouchPoints: 0 });
+  delete window.ontouchstart;
+  const { InputManager } = await import('../src/input/input-manager.js');
+  const controls = createMockElement('div');
+  controls.classList.add('hidden');
+  const input = new InputManager(controls);
+  assert.equal(controls.classList.contains('hidden'), true);
+  input.setDrivingMode(true);
+  assert.equal(controls.classList.contains('hidden'), false);
+  assert.equal(controls.classList.contains('driving-mode'), true);
+  input.setDrivingMode(false);
+  assert.equal(controls.classList.contains('hidden'), true);
 });
 
 test('input-mode oculta destaque no toque, limpa seleção padrão ao passar o mouse e reativa no teclado', async () => {
